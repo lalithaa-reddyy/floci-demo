@@ -1,0 +1,10 @@
+{
+  "version": "2.0",
+  "routeKey": "POST /order",
+  "rawPath": "/order",
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"customerId\":\"CUST-TEST\",\"items\":[{\"sku\":\"TEST\",\"quantity\":1,\"price\":99.99}],\"shippingAddress\":\"Test\"}",
+  "isBase64Encoded": false
+}

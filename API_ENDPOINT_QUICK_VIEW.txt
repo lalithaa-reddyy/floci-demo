@@ -1,0 +1,194 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║           FLOCI ORDER PIPELINE - API ENDPOINT QUICK VIEW                    ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+API ENDPOINT
+═══════════════════════════════════════════════════════════════════════════════
+
+Method:       POST
+Base URL:     http://localhost:4566/restapis/{API_ID}/dev/_user_request_/order
+
+Example:      POST http://localhost:4566/restapis/abc123xyz/dev/_user_request_/order
+
+To get API_ID, run:
+  export AWS_ENDPOINT_URL=http://localhost:4566
+  aws apigatewayv2 get-apis --query 'Items[0].ApiId' --output text
+
+
+REQUEST FORMAT
+═══════════════════════════════════════════════════════════════════════════════
+
+Headers:
+  Content-Type: application/json
+
+Body (JSON):
+  {
+    "customerId": "CUST-001",
+    "items": [
+      {
+        "sku": "ITEM-A",
+        "quantity": 2,
+        "price": 49.99
+      }
+    ],
+    "shippingAddress": "123 Main St, Hyderabad, India"
+  }
+
+Required Fields:
+  ✓ customerId (string)
+  ✓ items (array of objects)
+    - sku (string)
+    - quantity (number)
+    - price (number)
+  ✓ shippingAddress (string)
+
+
+RESPONSE FORMAT
+═══════════════════════════════════════════════════════════════════════════════
+
+Success Response (200 OK):
+  {
+    "statusCode": 200,
+    "body": "{\"message\": \"Hello from Lambda\", \"received\": {...}}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+
+Error Response (5xx):
+  {
+    "statusCode": 500,
+    "body": "{\"error\": \"error message\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+
+
+QUICK TEST EXAMPLES
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Using curl (EASIEST):
+   ─────────────────────────────────────────────────────────────────────────
+
+   API_ID=$(aws apigatewayv2 get-apis --query 'Items[0].ApiId' --output text)
+
+   curl -X POST "http://localhost:4566/restapis/$API_ID/dev/_user_request_/order" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "customerId": "CUST-001",
+       "items": [{"sku": "ITEM-A", "quantity": 1, "price": 99.99}],
+       "shippingAddress": "123 Main St, City"
+     }'
+
+
+2. Using demo script:
+   ─────────────────────────────────────────────────────────────────────────
+
+   bash demo-test.sh
+
+
+3. One-liner test:
+   ─────────────────────────────────────────────────────────────────────────
+
+   API_ID=$(aws apigatewayv2 get-apis --query 'Items[0].ApiId' --output text) && \
+   curl -X POST "http://localhost:4566/restapis/$API_ID/dev/_user_request_/order" \
+     -H "Content-Type: application/json" \
+     -d '{"customerId":"TEST-$(date +%s)","items":[{"sku":"ITEM","quantity":1,"price":99.99}],"shippingAddress":"Test"}'
+
+
+INTEGRATION FLOW
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Request comes to API Gateway
+   ↓
+2. Routed to order-processor Lambda
+   ↓
+3. Message sent to SQS Queue
+   ↓
+4. order-fulfillment Lambda picks up from SQS
+   ↓
+5. Order stored in DynamoDB
+6. Receipt uploaded to S3
+7. Email notification sent via SNS
+8. Event recorded in Kinesis
+   ↓
+9. Response returned to client
+
+
+MONITORING THE REQUEST
+═══════════════════════════════════════════════════════════════════════════════
+
+Watch Lambda logs:
+  aws logs tail /aws/lambda/order-processor --follow
+
+Check DynamoDB for order:
+  aws dynamodb scan --table-name Orders --output table
+
+Check S3 for receipt:
+  aws s3 ls s3://order-receipts --recursive
+
+Full monitoring:
+  bash monitor-all.sh
+
+
+SETUP CHECKLIST
+═══════════════════════════════════════════════════════════════════════════════
+
+Before testing API:
+
+☐ Docker container running
+  Command: docker compose up -d
+
+☐ AWS resources initialized
+  Command: bash init-scripts/01-setup.sh
+
+☐ Lambda functions deployed
+  Command: bash deploy.sh
+
+☐ API Gateway created
+  Check: aws apigatewayv2 get-apis --output table
+
+☐ Lambda role has permissions
+  Check: aws iam get-role-policy --role-name lambda-role --policy-name lambda-policy
+
+☐ SNS subscription confirmed
+  Check: Email inbox for confirmation link
+
+
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+Issue: curl: (7) Failed to connect to localhost port 4566
+Solution: Start container with: docker compose up -d
+
+Issue: API not found (404)
+Solution: Run: bash deploy.sh
+
+Issue: Lambda error (500)
+Solution: Check logs: aws logs tail /aws/lambda/order-processor --follow
+
+Issue: No email notification
+Solution: Confirm SNS subscription (check email inbox)
+
+
+FULL END-TO-END TEST
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Start everything:
+   docker compose up -d && sleep 5
+   bash init-scripts/01-setup.sh
+   bash deploy.sh
+
+2. Send test order:
+   bash demo-test.sh
+
+3. Verify results:
+   bash monitor-all.sh
+
+4. Check email:
+   lreddy1@evoketechnologies.com
+
+═══════════════════════════════════════════════════════════════════════════════
+See API_TESTING_GUIDE.md for detailed information
+═══════════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,631 @@
+================================================================================
+                    FLOCI ORDER PIPELINE - DEMO GUIDE
+                        For First-Time Floci Users
+================================================================================
+
+TABLE OF CONTENTS
+1. What is Floci?
+2. What Floci Supports
+3. Our Demo Architecture
+4. How We're Using Floci (Podman Alternative)
+5. Configuration & Credentials
+6. Port 4566 Explained
+7. Lambda vs Python Applications
+8. API Gateway Integration
+9. Running the Demo
+10. Understanding the Outputs
+
+================================================================================
+1. WHAT IS FLOCI?
+================================================================================
+
+Floci is a LOCAL AWS EMULATOR that runs on your machine in a container. Instead
+of connecting to real AWS services (which costs money), Floci simulates AWS
+services locally so you can develop and test without hitting the cloud.
+
+Key Point: Everything runs on localhost:4566 - your development machine acts as
+a complete AWS environment.
+
+
+================================================================================
+2. WHAT FLOCI SUPPORTS
+================================================================================
+
+Floci supports a WIDE RANGE of AWS services locally:
+
+COMPUTE SERVICES:
+  - AWS Lambda (serverless functions)
+  - EC2 (compute instances) - limited support
+
+STORAGE SERVICES:
+  - S3 (object storage / files)
+  - DynamoDB (NoSQL database)
+  - RDS (relational databases) - limited support
+
+MESSAGE & EVENT SERVICES:
+  - SQS (Simple Queue Service - message queues)
+  - SNS (Simple Notification Service - pub/sub)
+  - Kinesis (streaming data)
+  - EventBridge (event routing)
+
+API & INTEGRATION SERVICES:
+  - API Gateway (HTTP/REST endpoints)
+  - Lambda Function URLs
+  - AppSync (GraphQL API)
+
+AUTHENTICATION & IDENTITY:
+  - IAM (Identity Access Management)
+  - Cognito (user authentication)
+
+DEVELOPER TOOLS:
+  - CloudFormation (infrastructure as code)
+  - CloudWatch Logs (logging)
+
+In this demo, we're using:
+  ✓ Lambda (serverless functions)
+  ✓ S3 (store receipts)
+  ✓ DynamoDB (store orders)
+  ✓ SQS (message queue)
+  ✓ SNS (notifications)
+  ✓ Kinesis (event streaming)
+  ✓ API Gateway (HTTP entry point)
+  ✓ IAM (role management)
+
+
+================================================================================
+3. OUR DEMO ARCHITECTURE
+================================================================================
+
+The Order Processing Pipeline demonstrates a SERVERLESS EVENT-DRIVEN SYSTEM:
+
+[USER SUBMITS ORDER]
+         ↓
+    [API GATEWAY]
+    (HTTP endpoint on port 5001)
+         ↓
+[ORDER-PROCESSOR LAMBDA]
+    (receives order, validates, queues it)
+         ↓
+    [SQS QUEUE]
+    (orders-queue: buffers incoming orders)
+         ↓
+[ORDER-FULFILLMENT LAMBDA]
+    (processes queued orders)
+         ↓
+    ┌─────┴──────┬────────┬────────┐
+    ↓            ↓        ↓        ↓
+  [S3]      [DynamoDB] [SNS]   [Kinesis]
+(Receipts) (Order DB) (Events)(Streaming)
+
+
+WHY THIS ARCHITECTURE?
+
+1. ASYNCHRONOUS PROCESSING
+   - User submits order immediately (quick response)
+   - Order is queued for processing
+   - Worker processes in background (no blocking)
+
+2. DECOUPLED SERVICES
+   - API Gateway doesn't care if processor is slow
+   - Processor doesn't care if S3 is slow
+   - Each service is independent
+
+3. MULTIPLE STORAGE
+   - DynamoDB: Query orders later
+   - S3: Store detailed receipts
+   - Kinesis: Stream events to analytics
+   - SNS: Send notifications
+
+
+================================================================================
+4. HOW WE'RE USING FLOCI (PODMAN ALTERNATIVE)
+================================================================================
+
+TRADITIONAL APPROACH (Docker):
+  - Install Docker Desktop
+  - Run: docker run ... floci/floci
+  - Uses Docker daemon
+
+OUR APPROACH (Podman):
+  - Install Podman Desktop
+  - Run: podman run ... docker.io/floci/floci:latest
+  - Uses Podman daemon (more lightweight)
+  - Compatible with Docker commands
+
+WHY PODMAN INSTEAD OF DOCKER?
+
+1. LIGHTER WEIGHT
+   - Podman is more resource-efficient
+   - Doesn't require a separate daemon service
+
+2. LINUX-NATIVE
+   - More closely matches production Linux environments
+   - Better for development parity
+
+3. ROOTLESS MODE
+   - Can run containers without root privileges
+   - Better security by default
+
+SETUP WE DID:
+
+  1. Created a docker.bat wrapper in C:\Users\lreddy1\bin\
+     This file contains: @echo off
+                        podman %*
+
+  2. Added to PATH so "docker" commands work
+
+  3. Now these commands are equivalent:
+     docker ps              → podman ps
+     docker run             → podman run
+     docker-compose up      → podman-compose up
+
+CONTAINER RUNNING STATUS:
+
+When you run: podman ps
+
+You see:
+  CONTAINER ID  IMAGE                    STATUS          PORTS
+  b68113eef875  docker.io/floci/floci    Up (healthy)    0.0.0.0:4566->4566/tcp
+
+This means:
+  - Container is running
+  - Port 4566 inside container → Port 4566 on your machine
+  - Container is healthy (Floci is responding)
+
+
+================================================================================
+5. CONFIGURATION & CREDENTIALS
+================================================================================
+
+AWS CREDENTIALS WE'RE USING:
+
+In real AWS, you need:
+  - AWS_ACCESS_KEY_ID = your real key
+  - AWS_SECRET_ACCESS_KEY = your real secret
+  - AWS_DEFAULT_REGION = us-east-1
+  - AWS_ENDPOINT_URL = https://aws.amazon.com
+
+In our LOCAL development (Floci), we use:
+  - AWS_ACCESS_KEY_ID = "test"
+  - AWS_SECRET_ACCESS_KEY = "test"
+  - AWS_DEFAULT_REGION = "us-east-1"
+  - AWS_ENDPOINT_URL = "http://localhost:4566"
+
+WHY THESE FAKE CREDENTIALS?
+
+1. SECURITY
+   - No real credentials exposed in code
+   - Safe for learning and demos
+   - Can commit to version control safely
+
+2. LOCAL ONLY
+   - "test" credentials only work with Floci
+   - Point to localhost, not the real internet
+   - Completely isolated from real AWS
+
+3. SAME DEVELOPMENT EXPERIENCE
+   - Code uses same boto3 library as production
+   - Code using "endpoint_url=http://localhost:4566" works with Floci
+   - Remove that line, change credentials → works with real AWS
+
+HOW CREDENTIALS ARE SET:
+
+In PowerShell (terminal setup):
+  $env:AWS_ACCESS_KEY_ID = "test"
+  $env:AWS_SECRET_ACCESS_KEY = "test"
+  $env:AWS_DEFAULT_REGION = "us-east-1"
+  $env:AWS_ENDPOINT_URL = "http://localhost:4566"
+
+In bash scripts (setup.sh, demo.sh):
+  export AWS_ACCESS_KEY_ID=test
+  export AWS_SECRET_ACCESS_KEY=test
+  export AWS_DEFAULT_REGION=us-east-1
+  export AWS_ENDPOINT_URL=http://localhost:4566
+
+These are read by boto3 client automatically:
+  sqs = boto3.client('sqs', endpoint_url=endpoint)
+  dynamodb = boto3.resource('dynamodb', endpoint_url=endpoint)
+
+
+================================================================================
+6. PORT 4566 EXPLAINED
+================================================================================
+
+PORT 4566 = FLOCI'S MAIN ENDPOINT
+
+When Floci container starts, it listens on port 4566. This is the gateway to
+ALL AWS services in Floci.
+
+REAL AWS ARCHITECTURE:
+  Your Code → https://s3.amazonaws.com (different URL per service)
+             → https://dynamodb.amazonaws.com
+             → https://sqs.amazonaws.com
+             → etc.
+
+FLOCI ARCHITECTURE:
+  Your Code → http://localhost:4566 (single endpoint for everything)
+             → All services accessible via same port
+             → Service routing happens internally
+
+EXAMPLE REQUESTS:
+
+GET http://localhost:4566/
+  Response: Floci health check
+
+ListBuckets (S3):
+  Request: AWS SDK calls http://localhost:4566 with S3 action
+  Response: Returns buckets from Floci's S3 emulator
+
+GetItem (DynamoDB):
+  Request: AWS SDK calls http://localhost:4566 with DynamoDB action
+  Response: Returns item from Floci's DynamoDB
+
+ReceiveMessage (SQS):
+  Request: AWS SDK calls http://localhost:4566 with SQS action
+  Response: Returns message from Floci's SQS queue
+
+HOW BOTO3 KNOWS TO USE PORT 4566:
+
+When you create a boto3 client with endpoint_url:
+
+  sqs = boto3.client('sqs', endpoint_url='http://localhost:4566')
+  s3 = boto3.client('s3', endpoint_url='http://localhost:4566')
+
+Instead of normal endpoint, it uses http://localhost:4566 and Floci routes
+the request to the correct internal service based on the API call.
+
+PORT MAPPING IN CONTAINER:
+
+  Host Machine              Container
+  localhost:4566    →→→    container:4566
+
+When Podman started Floci:
+  podman run -p 4566:4566 docker.io/floci/floci:latest
+
+This means:
+  - Port 4566 on your machine (host) routes to
+  - Port 4566 inside the container (where Floci runs)
+
+
+================================================================================
+7. LAMBDA VS PYTHON APPLICATIONS
+================================================================================
+
+THE SHORT ANSWER: WE'RE USING BOTH
+
+OUR SETUP USES TWO DIFFERENT APPROACHES:
+
+APPROACH 1: LAMBDA FUNCTIONS (in setup.sh)
+  Files: lambdas/order_processor/fn.py
+         lambdas/order_fulfillment/fn.py
+
+  These are:
+    - Python code packaged as .zip files
+    - Deployed to Floci Lambda service
+    - Triggered by events (API Gateway call, SQS message)
+    - Stateless, serverless execution
+    - Use IAM roles for permissions
+    - Run in Floci's Lambda emulator
+
+  Advantages:
+    ✓ Exactly matches AWS production Lambda
+    ✓ Can test real Lambda behavior locally
+    ✓ Easy to migrate to real AWS
+    ✓ Event-driven
+
+  How they're triggered:
+    API Gateway → Lambda (order-processor)
+    SQS Queue → Lambda (order-fulfillment via event source mapping)
+
+APPROACH 2: PYTHON WEB APPLICATION (in demo.sh)
+  File: services/order_processor.py
+
+  This is:
+    - A Flask web server (Python HTTP server)
+    - Runs directly on your machine
+    - Listens on port 5001
+    - Handles HTTP requests
+    - Talks to Floci services via boto3
+
+  Advantages:
+    ✓ Easier debugging (can print, set breakpoints)
+    ✓ Faster development (no packaging/deploying)
+    ✓ Good for API development
+
+  Why we use both:
+    - For DEMO purposes: Flask is easier to show/debug
+    - For PRODUCTION parity: Lambda shows real AWS behavior
+
+WHEN TO USE EACH:
+
+Use Lambda approach (setup.sh):
+  - Testing Lambda-specific behavior
+  - Event-driven workflows
+  - Serverless architecture
+  - Migrating to AWS Lambda
+  - Testing permissions/IAM
+
+Use Flask approach (demo.sh):
+  - Quick demos
+  - Debugging/development
+  - Learning how services connect
+  - API prototyping
+
+
+================================================================================
+8. API GATEWAY INTEGRATION
+================================================================================
+
+YES, WE ARE USING API GATEWAY
+
+In both approaches, API Gateway provides the HTTP entry point.
+
+WHAT IS API GATEWAY?
+
+API Gateway = AWS's HTTP/REST API service
+  - Receives HTTP requests
+  - Routes them to backend services
+  - Returns HTTP responses
+  - Can integrate with Lambda, HTTP endpoints, etc.
+
+OUR CONFIGURATION:
+
+In setup.sh:
+  aws apigatewayv2 create-api --name order-api --protocol-type HTTP
+  aws apigatewayv2 create-integration --integration-type AWS_PROXY --integration-uri "$P_ARN"
+  aws apigatewayv2 create-route --route-key "POST /order" --target "integrations/$INT_ID"
+  aws apigatewayv2 create-stage --stage-name dev --auto-deploy
+
+What this creates:
+  - API named "order-api"
+  - HTTP type (not REST)
+  - Integration with order-processor Lambda
+  - Route: POST /order → order-processor Lambda
+  - Stage: dev
+
+In demo.sh (Flask alternative):
+  We don't use API Gateway, instead:
+  - Flask app runs directly on port 5001
+  - It acts as the HTTP entry point
+  - Handles requests at /order endpoint
+
+HOW REQUESTS FLOW:
+
+LAMBDA APPROACH (setup.sh):
+  User HTTP Request
+        ↓
+  API Gateway (HTTP endpoint)
+        ↓
+  Routes to Lambda (order-processor)
+        ↓
+  Lambda processes and returns response
+
+FLASK APPROACH (demo.sh):
+  User HTTP Request
+        ↓
+  Flask app (port 5001)
+        ↓
+  Processes and returns response
+
+Both talk to the same Floci services (SQS, DynamoDB, S3, etc.)
+
+API GATEWAY BENEFITS:
+
+1. RATE LIMITING
+   - Control how many requests per user
+   - Protect backend from overload
+
+2. AUTHENTICATION
+   - Validate JWT tokens
+   - API keys
+   - AWS IAM
+
+3. REQUEST TRANSFORMATION
+   - Modify headers
+   - Validate input
+   - Transform request/response
+
+4. API VERSIONING
+   - Support /v1, /v2 of same API
+
+5. DOCUMENTATION
+   - Auto-generate OpenAPI/Swagger docs
+
+In our demo, we're keeping it simple - just routing POST /order to Lambda.
+
+
+================================================================================
+9. RUNNING THE DEMO
+================================================================================
+
+STEP-BY-STEP EXECUTION:
+
+TERMINAL 1: Check prerequisites
+  $ bash demo-check.sh
+
+  This verifies:
+    ✓ Podman installed
+    ✓ Python installed
+    ✓ Required packages (Flask, boto3)
+    ✓ Ports are free
+    ✓ Demo files exist
+
+TERMINAL 1: Start demo
+  $ bash demo.sh
+
+  This:
+    1. Checks Floci is running
+    2. Creates AWS resources (S3, SQS, DynamoDB, Kinesis, SNS)
+    3. Installs Python dependencies
+    4. Starts Order Processor Flask app on port 5001
+    5. Displays demo info
+
+  Output shows:
+    ✓ Floci running on localhost:4566
+    ✓ Order Processor running on localhost:5001
+
+TERMINAL 2: Start order worker
+  $ bash demo-worker.sh
+
+  This:
+    - Enters infinite loop
+    - Polls SQS queue every second
+    - When order arrives:
+      • Stores in DynamoDB
+      • Uploads receipt to S3
+      • Records event in Kinesis
+      • Deletes from queue
+    - Prints progress
+
+  You'll see output like:
+    . . . . . .
+    Processing order abc12345...
+      - DynamoDB: OK
+      - S3: OK
+      - Kinesis: OK
+    ✓ Order fulfilled!
+
+TERMINAL 3: Submit test orders
+  $ bash demo-test.sh
+
+  Submits 3 test orders and shows results
+
+OR submit bulk orders:
+  $ bash demo-d.sh
+
+  Submits 10 orders with different data
+
+WHAT HAPPENS WHEN YOU SUBMIT AN ORDER:
+
+1. HTTP Request hits Flask app (port 5001)
+2. Flask app validates order
+3. Flask sends to SQS queue
+4. Response returned immediately (202 Accepted)
+5. User sees: "Order received"
+6. Meanwhile, worker polls queue
+7. Worker processes order
+8. Stores in DynamoDB, S3, Kinesis
+
+
+================================================================================
+10. UNDERSTANDING THE OUTPUTS
+================================================================================
+
+DEMO OUTPUTS EXPLAINED:
+
+FROM demo.sh:
+  "OK: Floci is running"
+    → Port 4566 is responding
+
+  "AWS resources created"
+    → S3 bucket, SQS queue, DynamoDB table, etc. all created
+
+  "Order Processor running on port 5001"
+    → Flask app started successfully
+
+FROM demo-worker.sh:
+  "."  (dot)
+    → Worker is polling, no messages yet
+
+  "Processing order abc12345..."
+    → A message arrived in queue
+
+  "  - DynamoDB: OK"
+    → Order stored in DynamoDB table
+
+  "  - S3: OK"
+    → Receipt JSON uploaded to S3
+
+  "  - Kinesis: OK"
+    → Event recorded in Kinesis stream
+
+FROM demo-test.sh or demo-d.sh:
+
+  "DynamoDB Orders: 10 total"
+    → 10 orders stored successfully
+    → Shows: orderId | customerId | amount | item count
+    → Shows: Total Revenue calculation
+
+  "S3 Receipts: 10 files"
+    → 10 receipt JSON files stored
+    → Filenames are order IDs
+
+  "Kinesis Events: 10 recorded"
+    → 10 ORDER_FULFILLED events
+    → Event type, orderId, amount, timestamp
+
+INTERPRETING RESULTS:
+
+End-to-End Success Indicators:
+  ✓ DynamoDB Count = Orders submitted
+  ✓ S3 Files = Orders submitted
+  ✓ Kinesis Events = Orders submitted
+
+If counts don't match:
+  ❌ Some orders failed processing
+  ❌ Check demo-worker.sh output for errors
+  ❌ Check SQS queue (may have backlog)
+
+TOTAL REVENUE CALCULATION:
+
+The demo-d.sh output shows:
+  "Total Revenue: $5,698.70"
+
+This is calculated by:
+  1. Reading all items from DynamoDB table
+  2. Summing their "totalAmount" field
+  3. Showing aggregate revenue
+
+This demonstrates:
+  ✓ Orders are persisted in DynamoDB
+  ✓ Revenue data is accessible for analytics
+  ✓ Query capabilities of DynamoDB
+
+
+================================================================================
+11. KEY TAKEAWAYS
+================================================================================
+
+1. FLOCI IS A LOCAL AWS SIMULATOR
+   - Runs in Podman container
+   - Listens on localhost:4566
+   - Supports major AWS services
+
+2. WE'RE USING FAKE CREDENTIALS SAFELY
+   - test/test credentials
+   - Only work with localhost:4566
+   - Perfect for learning and demos
+
+3. WE'RE BUILDING A REAL ARCHITECTURE
+   - Event-driven
+   - Asynchronous processing
+   - Multiple storage systems
+   - Production-grade patterns
+
+4. TWO DEMO APPROACHES
+   - Lambda for production parity
+   - Flask for quick development
+   - Both use same Floci services
+
+5. API GATEWAY PROVIDES HTTP ENTRY
+   - Receives customer requests
+   - Routes to backend
+   - Same as real AWS
+
+6. THE PIPELINE DEMONSTRATES REAL WORKFLOWS
+   - User submits order
+   - System processes asynchronously
+   - Data stored in multiple places
+   - Events streamed for analytics
+
+================================================================================
+                              END OF GUIDE
+================================================================================
+
+For questions or issues:
+  - Check demo-check.sh output
+  - Verify Floci is running: podman ps
+  - Check logs: podman logs floci
+  - Verify ports: curl http://localhost:4566
+
+Happy demoing!

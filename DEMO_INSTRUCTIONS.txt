@@ -1,0 +1,173 @@
+========================================
+FLOCI ORDER PIPELINE - DEMO INSTRUCTIONS
+========================================
+
+WHAT IS THIS?
+- Complete order processing pipeline
+- Uses Floci (AWS emulator) instead of real AWS
+- Uses Python services instead of Lambda
+- Demonstrates SQS, DynamoDB, S3, Kinesis integration
+
+WHY NO LAMBDA?
+- Lambda requires container execution on the host
+- Windows + Podman socket access is broken
+- Solution: Use simple Python services running directly on Windows
+- Podman is still used for Floci (the AWS emulator container)
+
+QUICK START (3 STEPS)
+====================
+
+Step 1: Open terminal 1 and run:
+    cd c:\Users\lreddy1\floci-order-pipeline
+    bash demo.sh
+
+   Wait for "DEMO READY!" message
+
+Step 2: Open terminal 2 and run:
+    cd c:\Users\lreddy1\floci-order-pipeline
+    bash demo-worker.sh
+
+   This watches the SQS queue and processes orders
+
+Step 3: Open terminal 3 and run:
+    cd c:\Users\lreddy1\floci-order-pipeline
+    bash demo-test.sh
+
+   This submits test orders and shows results
+
+MANUAL TESTING
+==============
+
+Submit an order:
+    curl -X POST http://localhost:5001/order \
+      -H "Content-Type: application/json" \
+      -d '{
+        "customerId": "CUST-001",
+        "items": [{"sku": "ITEM-A", "quantity": 2, "price": 49.99}],
+        "shippingAddress": "123 Main St"
+      }'
+
+Check DynamoDB:
+    aws dynamodb scan --table-name Orders
+
+Check S3:
+    aws s3 ls s3://order-receipts/
+
+Check Kinesis:
+    aws kinesis list-streams
+
+SERVICES RUNNING
+================
+
+1. Floci (AWS Emulator)
+   - Location: Container (Podman)
+   - Port: 4566
+   - Services: S3, SQS, DynamoDB, Kinesis, SNS
+
+2. Order Processor (Flask)
+   - Location: Windows machine
+   - Port: 5001
+   - Method: HTTP POST /order
+
+3. Fulfillment Worker (Python)
+   - Location: Windows machine
+   - Runs: Background process
+   - Function: Polls SQS, processes orders
+
+CLEANUP
+=======
+
+To stop everything:
+    bash demo-cleanup.sh
+
+Or manually:
+    kill $(cat /tmp/processor.pid)
+    podman-compose down
+
+EXPECTED OUTPUT
+===============
+
+When you submit an order:
+    {
+      "message": "Order queued",
+      "orderId": "550e8400-e29b-41d4-...",
+      "status": "received"
+    }
+
+After worker processes:
+    - Order appears in DynamoDB
+    - Receipt JSON appears in S3
+    - Events appear in Kinesis
+
+DEMO FLOW
+=========
+
+1. Client submits order via HTTP
+2. Order Processor validates and stores in SQS
+3. Order Processor publishes ORDER_RECEIVED to Kinesis
+4. Worker polls SQS, finds order
+5. Worker stores order in DynamoDB
+6. Worker uploads receipt to S3
+7. Worker publishes ORDER_FULFILLED to Kinesis
+8. Worker removes order from SQS
+
+TROUBLESHOOTING
+===============
+
+"Podman not found"
+    - Start Podman Desktop application
+    - Wait 30 seconds
+    - Try again
+
+"Port 5001 already in use"
+    - kill $(lsof -ti :5001)
+
+"Floci not responding"
+    - Check: podman ps (should show floci container)
+    - If not there: podman-compose up -d
+    - Wait 5 seconds: sleep 5
+    - Try again
+
+"No messages in queue"
+    - Make sure worker is running
+    - Make sure you submitted an order
+    - Check worker terminal for errors
+
+FILES
+=====
+
+demo.sh              - Main startup script
+demo-worker.sh       - Order fulfillment worker
+demo-test.sh         - Test script (submit sample orders)
+demo-cleanup.sh      - Cleanup script
+services/order_processor.py  - Flask HTTP server
+compose.yml          - Floci container configuration
+
+DURATION
+========
+
+- Initial setup: 1-2 minutes
+- Per order: 1-2 seconds to receive, 1-2 seconds to process
+- Total demo time: 5-10 minutes
+
+SUCCESS CHECKLIST
+=================
+
+Before demo:
+  [ ] Podman Desktop is running
+  [ ] Internet connection available
+  [ ] Terminal with bash access ready
+  [ ] Python 3 installed
+  [ ] At least 2GB free RAM
+
+During demo:
+  [ ] Run demo.sh (starts Floci + Order Processor)
+  [ ] Run demo-worker.sh (starts order processor)
+  [ ] Run demo-test.sh (submits sample orders)
+  [ ] Orders appear in DynamoDB
+  [ ] Receipts appear in S3
+  [ ] Events appear in Kinesis
+
+If all checks pass: DEMO IS READY!
+
+Good luck with your demo!

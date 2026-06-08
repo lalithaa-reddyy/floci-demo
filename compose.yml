@@ -1,0 +1,20 @@
+version: "3.9"
+
+services:
+  floci:
+    image: docker.io/floci/floci:latest
+    container_name: floci
+    ports:
+      - "4566:4566"
+    environment:
+      - FLOCI_STORAGE_MODE=persistent
+      - DISABLE_DOCKER_FOR_LAMBDAS=true
+    volumes:
+      - ./floci-data:/var/lib/floci
+      - ./init-scripts:/etc/floci/init
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566"]
+      interval: 5s
+      retries: 15
+      timeout: 5s
+      start_period: 10s

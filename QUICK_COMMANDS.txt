@@ -1,0 +1,182 @@
+═══════════════════════════════════════════════════════════════════════════════
+  FLOCI ORDER PIPELINE - QUICK COMMANDS REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+SETUP & DEPLOYMENT
+═══════════════════════════════════════════════════════════════════════════════
+docker-compose up -d                    # Start Floci service
+bash init-scripts/01-setup.sh            # Initialize AWS resources (SNS, SQS, etc.)
+bash deploy.sh                           # Deploy Lambda functions
+bash test_pipeline.sh                    # Run full test suite
+
+MONITORING (CHOOSE ONE)
+═══════════════════════════════════════════════════════════════════════════════
+bash monitor-all.sh                      # Full automated report (RECOMMENDED)
+bash monitor-interactive.sh              # Interactive menu-driven monitor
+bash demo-test.sh                        # Send test order
+
+DYNAMODB - ORDERS TABLE
+═══════════════════════════════════════════════════════════════════════════════
+aws dynamodb scan --table-name Orders --select COUNT --query 'Count' --output text
+→ Show total order count
+
+aws dynamodb scan --table-name Orders --output table
+→ List all orders
+
+aws dynamodb scan --table-name Orders --limit 1 --query 'Items[0]' --output json | python -m json.tool
+→ Show latest order with full details
+
+aws dynamodb get-item --table-name Orders --key '{"orderId":{"S":"ORDER-123"}}' --output json | python -m json.tool
+→ Get specific order by ID
+
+S3 - ORDER RECEIPTS
+═══════════════════════════════════════════════════════════════════════════════
+aws s3 ls s3://order-receipts --recursive
+→ List all receipt files
+
+aws s3 ls s3://order-receipts --recursive --summarize --human-readable
+→ Show bucket size and file count
+
+aws s3 cp s3://order-receipts/ORDER-123.json - | python -m json.tool
+→ View specific receipt contents
+
+SQS - ORDERS QUEUE
+═══════════════════════════════════════════════════════════════════════════════
+QUEUE_URL=$(aws sqs get-queue-url --queue-name orders-queue --query 'QueueUrl' --output text)
+aws sqs get-queue-attributes --queue-url "$QUEUE_URL" --attribute-names All --output table
+→ View queue status and message count
+
+aws sqs receive-message --queue-url "$QUEUE_URL" --max-number-of-messages 10 --output json
+→ Preview messages in queue (doesn't delete them)
+
+aws sqs purge-queue --queue-url "$QUEUE_URL"
+→ Delete all messages from queue
+
+SNS - EMAIL NOTIFICATIONS
+═══════════════════════════════════════════════════════════════════════════════
+TOPIC_ARN=$(aws sns list-topics --query 'Topics[?contains(TopicArn, `order-events`)].TopicArn' --output text)
+→ Get SNS topic ARN
+
+aws sns list-subscriptions-by-topic --topic-arn "$TOPIC_ARN" --output table
+→ View email subscriptions (check if confirmed)
+
+aws sns publish --topic-arn "$TOPIC_ARN" --subject "Test" --message "Test message"
+→ Send test email notification
+
+KINESIS - EVENT STREAM
+═══════════════════════════════════════════════════════════════════════════════
+aws kinesis describe-stream --stream-name order-stream --output table
+→ View stream status and shards
+
+SHARD_ID=$(aws kinesis describe-stream --stream-name order-stream --query 'StreamDescription.Shards[0].ShardId' --output text)
+ITERATOR=$(aws kinesis get-shard-iterator --stream-name order-stream --shard-id "$SHARD_ID" --shard-iterator-type TRIM_HORIZON --query 'ShardIterator' --output text)
+aws kinesis get-records --shard-iterator "$ITERATOR" --output json | python -m json.tool
+→ Get recent events from stream
+
+LAMBDA - FUNCTIONS
+═══════════════════════════════════════════════════════════════════════════════
+aws lambda list-functions --output table
+→ List all Lambda functions
+
+aws lambda get-function-configuration --function-name order-fulfillment --query 'Environment.Variables' --output table
+→ View function environment variables (check TOPIC_ARN)
+
+aws logs tail /aws/lambda/order-fulfillment --follow
+→ Stream logs in real-time
+
+aws logs get-log-events --log-group-name /aws/lambda/order-fulfillment --log-stream-name '2024/01/15/[$LATEST]abc123' --limit 50 --output table
+→ View specific log stream
+
+API GATEWAY
+═══════════════════════════════════════════════════════════════════════════════
+API_ID=$(aws apigatewayv2 get-apis --query 'Items[0].ApiId' --output text)
+curl -X POST "http://localhost:4566/restapis/$API_ID/dev/_user_request_/order" \
+  -H "Content-Type: application/json" \
+  -d '{"customerId":"CUST-TEST","items":[{"sku":"ITEM-A","quantity":1,"price":99.99}],"shippingAddress":"Test"}'
+→ Send test order through API
+
+CLOUDWATCH LOGS
+═══════════════════════════════════════════════════════════════════════════════
+aws logs describe-log-groups --output table
+→ List all log groups
+
+aws logs describe-log-streams --log-group-name /aws/lambda/order-fulfillment --output table
+→ List log streams for a function
+
+aws logs filter-log-events --log-group-name /aws/lambda/order-fulfillment --filter-pattern "ERROR" --output table
+→ Search logs for errors
+
+AUTOMATION & SHORTCUTS
+═══════════════════════════════════════════════════════════════════════════════
+watch -n 2 'aws dynamodb scan --table-name Orders --select COUNT --query "Count" --output text'
+→ Watch order count update every 2 seconds
+
+for i in {1..5}; do bash demo-test.sh; sleep 1; done
+→ Send 5 test orders
+
+aws logs tail /aws/lambda/order-processor --follow &
+aws logs tail /aws/lambda/order-fulfillment --follow
+→ Watch both Lambda logs simultaneously
+
+HELPFUL ENVIRONMENT VARIABLES
+═══════════════════════════════════════════════════════════════════════════════
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=us-east-1
+export AWS_ENDPOINT_URL=http://localhost:4566
+
+CLEANUP & MAINTENANCE
+═══════════════════════════════════════════════════════════════════════════════
+docker-compose down                     # Stop Floci container
+docker-compose up -d                    # Restart Floci
+rm -rf ./floci-data/*                   # Clear all data (CAREFUL!)
+
+DEMO WALKTHROUGH (STEP BY STEP)
+═══════════════════════════════════════════════════════════════════════════════
+1. bash monitor-all.sh                  # Verify everything is running
+2. bash demo-test.sh                    # Send test order
+3. aws dynamodb scan --table-name Orders --output table  # Check DynamoDB
+4. aws s3 ls s3://order-receipts --recursive             # Check S3
+5. Check your EMAIL for SNS notification
+6. aws logs tail /aws/lambda/order-fulfillment --follow  # Watch logs
+
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+Issue: Orders not in DynamoDB
+→ Check: aws logs tail /aws/lambda/order-fulfillment --follow
+→ Check: Queue status with SQS command above
+
+Issue: No email notifications
+→ Check: SNS subscription status (list-subscriptions-by-topic)
+→ Confirm: Look for confirmation email in inbox
+→ Send test: aws sns publish ... (see SNS section)
+
+Issue: API not responding
+→ Check: docker-compose ps (is container running?)
+→ Check: aws apigatewayv2 get-apis --output table
+
+Issue: No logs appearing
+→ Wait: 5-10 seconds for logs to propagate
+→ Check: aws logs describe-log-groups --output table
+
+USEFUL ALIASES (Add to ~/.bashrc)
+═══════════════════════════════════════════════════════════════════════════════
+alias monitor='bash monitor-all.sh'
+alias orders='aws dynamodb scan --table-name Orders --output table'
+alias orders-count='aws dynamodb scan --table-name Orders --select COUNT --query Count --output text'
+alias receipts='aws s3 ls s3://order-receipts --recursive'
+alias queue-status='aws sqs get-queue-attributes --queue-url $(aws sqs get-queue-url --queue-name orders-queue --query QueueUrl --output text) --attribute-names All --output table'
+alias logs-fulfillment='aws logs tail /aws/lambda/order-fulfillment --follow'
+
+FILES & DOCUMENTATION
+═══════════════════════════════════════════════════════════════════════════════
+MONITORING_README.md         ← Overview & setup instructions
+COMMANDS_REFERENCE.md        ← Detailed command reference by service
+DEMO_MONITORING_GUIDE.md     ← Step-by-step demo walkthrough
+QUICK_COMMANDS.txt           ← This file!
+monitor-all.sh              ← Run full report
+monitor-interactive.sh      ← Interactive menu
+
+═══════════════════════════════════════════════════════════════════════════════
+For more details, see: MONITORING_README.md and COMMANDS_REFERENCE.md
+═══════════════════════════════════════════════════════════════════════════════
